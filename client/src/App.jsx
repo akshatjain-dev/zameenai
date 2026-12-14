@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react'
+import { Link, Route, Routes } from 'react-router-dom'
 import {
   ArrowDown, ArrowRight, Building2, Check, Compass,
   Handshake, Home, Menu, MessageCircle, Search, Sparkles, CalendarDays, X,
 } from 'lucide-react'
 import './App.css'
+import './styles/phase4.css'
+import InquiryForm from './components/InquiryForm'
+import PropertySearchPage from './pages/PropertySearchPage'
+import DashboardGate from './pages/DashboardGate'
 
 const features = [
   { icon: Search, title: 'AI property discovery', copy: 'Share what matters to you and explore property options that fit your search.' },
@@ -35,12 +40,14 @@ function Navbar() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
-  const links = [['Features', '#features'], ['How it works', '#how-it-works'], ['About', '#about'], ['Contact', '#contact']]
+  const links = [['Features', '#features'], ['Properties', '/properties'], ['How it works', '#how-it-works'], ['About', '#about'], ['Contact', '#contact']]
   return <header className={`site-header${scrolled ? ' is-scrolled' : ''}`}>
     <nav className="nav-wrap container" aria-label="Main navigation">
       <Brand />
       <div className={`nav-links${open ? ' nav-open' : ''}`}>
-        {links.map(([name, href]) => <a key={name} href={href} onClick={() => setOpen(false)}>{name}</a>)}
+        {links.map(([name, href]) => href.startsWith('/')
+          ? <Link key={name} to={href} onClick={() => setOpen(false)}>{name}</Link>
+          : <a key={name} href={href} onClick={() => setOpen(false)}>{name}</a>)}
         <a className="button button-dark nav-mobile-cta" href="#contact" onClick={() => setOpen(false)}>Explore ZameenAi <ArrowRight size={16} /></a>
       </div>
       <a className="button button-dark nav-cta" href="#contact">Explore ZameenAi <ArrowRight size={16} /></a>
@@ -149,6 +156,7 @@ function Contact() {
   return <section className="contact section-pad" id="contact">
     <div className="container contact-inner"><div className="contact-top"><span className="eyebrow eyebrow-light"><span className="eyebrow-dot" /> The conversation starts here</span><span className="contact-mark"><Home size={22} /></span></div>
       <div className="contact-main"><div><h2>Let’s find a better<br />way to <em>find home.</em></h2><p>Curious about ZameenAi or interested in following our journey? We’d be glad to hear from you.</p></div><a className="button button-cream" href="#contact-details">View contact details <ArrowRight size={17} /></a></div>
+      <InquiryForm />
       <div className="contact-details" id="contact-details"><div><span>Business</span><strong>ZameenAi</strong></div><div><span>Email</span><strong className="placeholder">Business email pending</strong></div><div><span>WhatsApp</span><strong className="placeholder">Contact details pending</strong></div><div><span>Website</span><strong>ZameenAi · Official website</strong></div></div>
     </div>
   </section>
@@ -158,8 +166,17 @@ function Footer() {
   return <footer className="footer"><div className="container footer-main"><div className="footer-about"><Brand light /><p>An AI-powered real estate assistant being built to make discovering your next place feel simpler.</p></div><div className="footer-links"><span>Explore</span><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="#about">About</a><a href="#contact">Contact</a></div><div className="footer-links"><span>Get in touch</span><a href="#contact">ZameenAi</a><a href="#contact-details">Business email pending</a><a href="#contact-details">WhatsApp contact pending</a></div></div><div className="container footer-bottom"><span>© 2026 ZameenAi. All rights reserved.</span><span className="legal-pending">Privacy policy · Pending <i /> Terms · Pending</span><a href="#home">Back to top ↑</a></div></footer>
 }
 
-function App() {
+function LandingPage() {
   return <><Navbar /><main><Hero /><Intro /><Features /><HowItWorks /><WhatsAppDemo /><About /><Contact /></main><Footer /></>
+}
+
+function App() {
+  return <Routes>
+    <Route path="/" element={<LandingPage />} />
+    <Route path="/properties" element={<PropertySearchPage />} />
+    <Route path="/dashboard" element={<DashboardGate />} />
+    <Route path="*" element={<LandingPage />} />
+  </Routes>
 }
 
 export default App

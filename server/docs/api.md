@@ -1,0 +1,232 @@
+# ZameenAi REST API
+
+Base URL for local development: `http://localhost:5000`.
+
+All API responses use JSON. Successful item responses use `{ "success": true, "data": ... }`; successful lists add `meta.pagination` with `page`, `limit`, `total`, and `pages`. Errors use `{ "success": false, "error": { "code": ..., "message": ..., "details": [...] } }` where field details apply.
+
+## Access and safety
+
+Authentication is not implemented yet. Lead submission and explicitly published property browsing are customer-facing public endpoints. All lead read/update/delete endpoints and all property management endpoints are development-only: when `NODE_ENV=production`, they return `503 API_DISABLED`. Site visits, conversations, follow-ups, and dashboard endpoints are also development-only. Set `NODE_ENV=production` in every public deployment. Keep management endpoints behind authentication and role-based authorization before enabling them publicly. The health endpoint remains available. No route calls Kipps.AI or a WhatsApp provider.
+
+Requests must send JSON for write operations. The API rejects unknown body/query fields, enforces a 1 MB JSON limit, and paginates lists with defaults `page=1`, `limit=20` and a maximum `limit=100`. IDs must be 24-character MongoDB ObjectIds. No route accepts raw MongoDB filters or update operators.
+
+## Leads
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/api/leads` | Create a lead. |
+| GET | `/api/leads` | Search/filter/paginate leads. |
+| GET | `/api/leads/:id` | Retrieve a lead. |
+| PATCH | `/api/leads/:id` | Update allowlisted lead fields. |
+| DELETE | `/api/leads/:id` | Delete an unreferenced lead; returns `409` if related records exist. |
+
+List filters: `q` (matches name or phone), `name`, `phone`, `status`, `source`, `preferredLocation`, `budgetMin`, `budgetMax`, `propertyType`, `bhk`, `purpose`, `sortBy`, `sortOrder`, `page`, `limit`.
+
+Example create request:
+
+```json
+{
+  "name": "Customer Name",
+  "phone": "+91 98765 43210",
+  "budget": { "min": 3000000, "max": 4500000 },
+  "preferredLocation": "Vaishali Nagar, Jaipur",
+  "propertyType": "Apartment",
+  "bhk": 2,
+  "purpose": "Buy",
+  "source": "Website"
+}
+```
+
+Example response: `201 { "success": true, "data": { "_id": "...", "phone": "+91 98765 43210", "status": "New", "createdAt": "...", "updatedAt": "..." } }`.
+
+## Properties
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/api/properties` | Create a property listing. |
+| GET | `/api/properties` | Public search for explicitly published listings; unpublished records are excluded. |
+| GET | `/api/properties/:id` | Retrieve a listing. |
+| PATCH | `/api/properties/:id` | Update allowlisted listing fields. |
+| DELETE | `/api/properties/:id` | Delete an unreferenced listing; returns `409` if visits, conversations, or follow-ups refer to it. |
+| GET | `/api/properties/search/match` | Match customer requirements and rank available properties. |
+
+Public property browsing returns only records where `isPublished` is `true`. The flag defaults to `false`; it can only be changed through development-only management APIs until authenticated property management is implemented.
+
+Listing filters: `q` (reference code, title, city, or locality), `referenceCode`, `city`, `locality`, `location`, `minPrice`, `maxPrice`, `bhk`, `propertyType`, `availability`, `sortBy`, `sortOrder`, `page`, `limit`.
+
+Example create request:
+
+```json
+{
+  "referenceCode": "JA-100",
+  "title": "Two bedroom apartment",
+  "price": 3900000,
+  "currency": "INR",
+  "location": { "locality": "Vaishali Nagar", "city": "Jaipur", "state": "Rajasthan" },
+  "bhk": 2,
+  "propertyType": "Apartment",
+  "availability": "Available"
+}
+```
+
+Example create response: `201 { "success": true, "data": { "_id": "...", "referenceCode": "JA-100", "price": 3900000, "availability": "Available" } }`.
+
+Match filters: `budgetMin`, `budgetMax`, `preferredLocation`, `bhk`, `propertyType`, `availability`, `page`, `limit`. The match endpoint always excludes anything whose availability is not `Available`; requesting another availability returns an empty list. Optional filters may be omitted.
+
+Example match request: `GET /api/properties/search/match?budgetMax=4500000&preferredLocation=Jaipur&bhk=2&propertyType=Apartment`.
+
+Example response: `200 { "success": true, "data": [{ "_id": "...", "referenceCode": "JA-100", "price": 3900000, "availability": "Available" }], "meta": { "pagination": { "page": 1, "limit": 20, "total": 1, "pages": 1 } } }`.
+
+## Site visits
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/api/site-visits` | Book a future visit for an existing Lead and Property. |
+| GET | `/api/site-visits` | Filter/paginate visits. |
+| GET | `/api/site-visits/:id` | Retrieve a visit. |
+| PATCH | `/api/site-visits/:id` | Update an allowlisted visit field. |
+| DELETE | `/api/site-visits/:id` | Delete a visit without linked follow-ups. |
+
+List filters: `leadId`, `propertyId`, `status` or `bookingStatus`, `from`, `to`, `sortBy`, `sortOrder`, `page`, `limit`.
+
+Example create request:
+
+```json
+{
+  "lead": "<lead ObjectId>",
+  "property": "<property ObjectId>",
+  "visitDate": "2030-06-10",
+  "visitTime": "14:30",
+  "timeZone": "Asia/Kolkata"
+}
+```
+
+`visitDate` uses `YYYY-MM-DD`; `visitTime` uses 24-hour `HH:mm` in the supplied IANA timezone. New past visits and duplicate active lead/property/time bookings return `400` or `409`. Example response: `201 { "success": true, "data": { "_id": "...", "bookingStatus": "Requested", "visitDate": "2030-06-10T00:00:00.000Z", "visitTime": "14:30", "timeZone": "Asia/Kolkata" } }`.
+
+## Conversations
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/api/conversations` | Create a conversation, optionally with initial messages. |
+| GET | `/api/conversations` | List conversations; message bodies are omitted from list items. |
+| GET | `/api/conversations/:id` | Retrieve the conversation and message history. |
+| POST | `/api/conversations/:id/messages` | Append a message to the conversation. |
+
+List filters: `leadId`, `propertyId`, `channel`, `externalConversationId`, `sortBy`, `sortOrder`, `page`, `limit`.
+
+Example create request:
+
+```json
+{
+  "lead": "<lead ObjectId>",
+  "property": "<optional property ObjectId>",
+  "channel": "Website",
+  "messages": [{ "direction": "Inbound", "sender": "Customer", "content": "I am looking for a home." }]
+}
+```
+
+Example append-message request: `POST /api/conversations/<id>/messages` with `{ "direction": "Outbound", "sender": "Assistant", "content": "Which area do you prefer?" }`.
+
+Example response: `201 { "success": true, "data": { "_id": "...", "channel": "Website", "messages": [{ "direction": "Inbound", "sender": "Customer", "content": "I am looking for a home.", "sentAt": "..." }] } }`. Provided external message IDs are unique per channel; duplicates return `409`.
+
+## Follow-ups
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/api/follow-ups` | Schedule a follow-up for a lead. |
+| GET | `/api/follow-ups` | Filter/paginate follow-ups. |
+| GET | `/api/follow-ups/:id` | Retrieve a follow-up. |
+| PATCH | `/api/follow-ups/:id` | Update an allowlisted follow-up field. |
+| DELETE | `/api/follow-ups/:id` | Delete a follow-up. |
+
+List filters: `leadId`, `propertyId`, `status` (`Pending`, `Completed`, `Cancelled`, `Snoozed`, or derived `Overdue`), `overdue=true|false`, `priority`, `from`, `to`, `sortBy`, `sortOrder`, `page`, `limit`.
+
+Example create request:
+
+```json
+{
+  "lead": "<lead ObjectId>",
+  "property": "<optional property ObjectId>",
+  "type": "Call",
+  "scheduledAt": "2030-06-11T10:00:00.000Z",
+  "priority": "High",
+  "notes": "Discuss viewing availability"
+}
+```
+
+Setting status to `Completed` records `completedAt` if it is not supplied. Example response: `201 { "success": true, "data": { "_id": "...", "status": "Pending", "scheduledAt": "2030-06-11T10:00:00.000Z", "priority": "High" } }`.
+
+## Dashboard
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/dashboard/stats` | Return lead, property, visit, and follow-up counts. |
+
+Example response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "totalLeads": 12,
+    "newLeads": 4,
+    "qualifiedLeads": 3,
+    "convertedLeads": 1,
+    "totalProperties": 8,
+    "availableProperties": 6,
+    "upcomingSiteVisits": 2,
+    "pendingFollowUps": 5,
+    "completedFollowUps": 7
+  }
+}
+```
+
+The response values above are illustrative only; no seed records are created by the API or tests.
+
+## AI Sales Engine
+
+AI routes process customer-supplied HTTP messages only. They do not send messages through WhatsApp, Kipps.AI, email, phone, or a broker notification service. Each AI route has a 30-request-per-IP/15-minute in-memory limit. The chat endpoint returns a cryptographically random session token once; store it securely and submit it with the conversationId on later requests. The database stores only its SHA-256 hash.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | /api/ai/chat | Extract explicit preferences, retain context/history, ask for missing details, qualify a linked lead, and recommend real published listings. |
+| POST | /api/ai/qualify-lead | Recalculate qualification for the lead associated with the verified AI session. |
+| POST | /api/ai/recommend-properties | Search real published and available property records using supplied requirements. |
+| POST | /api/ai/book-site-visit | Request a visit for a session-owned lead and a published, available property. |
+| POST | /api/ai/handoff | Record a broker assistance request and reason. |
+
+First chat request:
+
+~~~json
+{ "message": "I need a 2 BHK apartment in Jaipur under 45 lakh to buy." }
+~~~
+
+The response includes conversationId, sessionToken, a follow-up question or recommendations, and qualification details when a Lead has been created. Send both returned session values with the next message:
+
+~~~json
+{
+  "conversationId": "<conversation ObjectId>",
+  "sessionToken": "<returned secret>",
+  "message": "My name is Customer Name and my phone number is +91 98765 43210."
+}
+~~~
+
+Property recommendations accept explicit allowlisted fields:
+
+~~~json
+{
+  "requirements": {
+    "budget": { "min": 3000000, "max": 4500000 },
+    "preferredLocation": "Jaipur",
+    "bhk": 2,
+    "propertyType": "Apartment",
+    "purpose": "Buy"
+  }
+}
+~~~
+
+AI site-visit requests require a verified session plus a Lead phone number, a published available property ID or reference code, a future visitDate (YYYY-MM-DD), and visitTime (HH:mm, 24-hour). A successful write creates status Requested; AI does not represent it as broker-confirmed.
+
+Handoff records are stored on Conversation.handoff with status Pending, reason, request time, and brokerNotified=false. No notification integration is configured. AI conversations may initially have no Lead; once the customer explicitly provides a valid phone, a Lead is created for that session. Existing normal conversation routes still require an associated Lead.
+
+The default AI_PROVIDER=none uses deterministic explicit-value extraction and fixed responses. To configure an LLM, install a backend adapter exporting generateText({ systemPrompt, messages, model, apiKey, baseUrl, signal }) or createProvider(config), then set AI_PROVIDER and AI_PROVIDER_MODULE. Optional credentials/model/URL belong only in the server environment. No provider-specific API or integration is assumed by this repository.

@@ -1,4 +1,14 @@
-# React + Vite
+# ZameenAi frontend
+
+## Local setup
+
+1. Copy `.env.example` to `.env`.
+2. Set `VITE_API_BASE_URL` to the backend API base URL, and `VITE_DEV_API_PROXY_TARGET` to the backend origin for local Vite proxying.
+3. Run `npm install`, then `npm run dev`.
+
+Only public inquiry submission and explicitly published property search are connected for unauthenticated users. `/dashboard` is a security gate and makes no management API requests because authentication and role authorization are not implemented. Do not expose broker APIs or add a client-side-only login as a substitute for server-side authorization.
+
+Run `npm test`, `npm run lint`, and `npm run build` to verify the frontend.
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
