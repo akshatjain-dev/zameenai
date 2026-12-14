@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+# Add the sitemap URL after the production domain is finalized.

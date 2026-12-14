@@ -1,0 +1,8 @@
+@import "tailwindcss";
+
+* { box-sizing: border-box; }
+html { min-width: 320px; }
+body { margin: 0; min-width: 320px; font-family: 'DM Sans', sans-serif; }
+button, a { font: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid #b89b63; outline-offset: 4px; }
+::selection { background: #b89b63; color: #102b24; }
