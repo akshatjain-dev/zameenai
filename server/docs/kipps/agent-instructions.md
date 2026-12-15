@@ -6,16 +6,18 @@ This guide is for the person who will create the agent manually in the Kipps.AI 
 
 ## Important implementation and safety status
 
-The current ZameenAi API is not ready for unrestricted production writes from a third-party agent:
+The ZameenAi integration boundary is limited to authenticated lead creation and public property reads:
 
-- `POST /api/leads` is public and unauthenticated. It creates a new lead each time; it does not upsert or deduplicate by phone.
+- Direct `POST /api/leads` is disabled in production. Kipps lead writes use `POST /api/integrations/kipps/leads`, protected by a server-side integration key and required idempotency key.
+- The authenticated lead endpoint validates required customer and property criteria and computes qualification on the server. It does not deduplicate separate enquiries by phone; it deduplicates retries using the supplied idempotency key.
 - Property matching and published-property search are public read endpoints. Matching only returns published, available listings.
 - Site visits, follow-ups, conversation management, and other management routes are disabled when `NODE_ENV=production` until authentication is implemented.
-- `POST /api/ai/book-site-visit` and `POST /api/ai/handoff` are public AI routes protected by rate limits, but both require a ZameenAi `conversationId` and secret `sessionToken`. The first `/api/ai/chat` call creates those values. Kipps' published API Function documentation does not establish that a function can securely retain and replay returned secrets across calls.
+- `POST /api/ai/book-site-visit` and `POST /api/ai/handoff` require a ZameenAi `conversationId` and secret `sessionToken`. The first `/api/ai/chat` call creates those values. Kipps' published API Function documentation does not establish that a function can securely retain and replay returned secrets across calls.
+- In production, `/api/ai/chat` does not create new Leads. Use the authenticated Kipps lead endpoint for lead writes.
 - The follow-up API only stores a follow-up record. There is no worker or delivery integration that sends a reminder.
 - A recorded AI handoff in ZameenAi has `brokerNotified: false`; it does not notify a broker.
 
-Accordingly, configure the prompts and test read-only property search in the Kipps Playground. Do not enable customer-facing lead writes, site-visit booking, follow-up creation, or backend handoff until the backend has an authenticated, authorized integration boundary and the required conversation/lead state is safely managed. Do not expose a developer key or integration secret in this file, in a prompt, or in frontend code.
+The lead integration is ready in code but is not live until the backend and Kipps are configured with the same secret and the endpoint is deployed. Site-visit booking, follow-up creation, and backend handoff remain blocked until their actual workflows are implemented and verified. Do not expose a developer key or integration secret in this file, in a prompt, or in frontend code.
 
 The API paths below are existing ZameenAi paths. They are **not** claims that the current production deployment is publicly reachable or ready for Kipps traffic. Replace `<PUBLIC_API_BASE_URL>` only after the backend owner has deployed and approved an authenticated integration configuration. `http://localhost:5000` is for local development and cannot be called by Kipps.
 
@@ -123,39 +125,44 @@ The attributes below describe what the Kipps function needs to collect. The exac
 | --- | --- |
 | Function name | `save_real_estate_lead` |
 | Purpose | Save a customer's consented contact details and explicitly stated property requirements once per enquiry. |
-| Method / endpoint | `POST <PUBLIC_API_BASE_URL>/api/leads` |
-| Inputs | Required: `phone` (string). Optional: `name`, `email`, `budget.min`, `budget.max` (non-negative integer INR), `preferredLocation`, `propertyType` (`Apartment`, `Villa`, `Plot`, `Independent House`, `Other`), `bhk` (integer), `purpose` (`Buy`, `Rent`, `Other`), `qualification.timeline` (`Immediate`, `1-3 months`, `3-6 months`, `6+ months`, `Undecided`), `source` (`WhatsApp`), `notes`. |
-| Readiness | **Do not enable on a public production agent yet.** The current endpoint has no authentication and creates duplicates rather than upserting by phone. Add integration authentication, authorization, idempotency/deduplication, and suitable rate limits first. |
+| Method / endpoint | `POST https://zameen-ai.onrender.com/api/integrations/kipps/leads` |
+| Required headers | `Authorization: Bearer <LEAD_INTEGRATION_API_KEY>`, `Idempotency-Key: <unique key per logical save>`, `Content-Type: application/json`. Use the same backend secret configured by the operator; never paste it into prompts or frontend code. |
+| Inputs | Required: `name`, `phone`, `purpose` (`Buy` or `Rent`), `city`, `budget` (object with `min` and/or `max`), `propertyType` (`Apartment`, `Villa`, `Plot`, `Independent House`, `Other`). Optional: `email`, `bhk` (integer 1–20), `notes`. Phone must contain 7–15 digits; budget values must be finite and non-negative, and `min` cannot exceed `max`. The server sets `source=WhatsApp` and calculates `status`/`qualification`; do not send those fields. |
+| Readiness | **Ready in code; not live until deployed and configured.** Set `LEAD_INTEGRATION_API_KEY` on Render and in the Kipps API Function's server-side Authorization header. An identical key and payload replay returns the same lead; reusing a key with a different payload returns `409`. Use a new unique key for each new lead-save action and reuse it only for retries. |
 
-Example request (replace placeholders with actual customer-provided values; do not submit the placeholders):
+Example request (replace placeholders with customer-provided values; do not submit the placeholders):
 
 ```json
 {
-  "name": "<customer name, if provided>",
+  "name": "<customer name>",
   "phone": "<customer-confirmed phone>",
+  "purpose": "Buy",
+  "city": "<customer-stated city>",
   "budget": { "min": 0, "max": 0 },
-  "preferredLocation": "<customer-stated city or locality>",
   "propertyType": "Apartment",
   "bhk": 2,
-  "purpose": "Buy",
-  "source": "WhatsApp"
+  "email": "<customer email, if provided>"
 }
 ```
 
-Here `budget` numbers and `bhk` are illustrative schema values, not a real lead. Omit unknown fields rather than sending fabricated values. Example success shape:
+The numeric values above are illustrative only. Collect the customer's real criteria; do not submit placeholders. Example success shape:
 
 ```json
 {
   "success": true,
   "data": {
     "_id": "<created lead ObjectId>",
-    "phone": "<customer-confirmed phone>",
-    "status": "New",
+    "phone": "<customer phone>",
+    "source": "WhatsApp",
+    "status": "Qualified",
+    "qualification": { "status": "Qualified", "score": 85 },
     "createdAt": "<timestamp>",
     "updatedAt": "<timestamp>"
   }
 }
 ```
+
+First creation returns `201`. A retry using the same idempotency key and same payload returns `200` with `Idempotency-Replayed: true`; using that key for a different payload returns `409`. The stored idempotency values are hashes and are omitted from the response.
 
 ### 2. Search matching properties
 
@@ -361,7 +368,7 @@ Example response shape:
 
 | Stage | Agent behavior | Backend/Kipps action | Current status |
 | --- | --- | --- | --- |
-| **SAVE** | Understand purpose and requirements. Ask for contact details only when needed; tell the customer before storing them. Save once after customer consent. | `save_real_estate_lead` → `POST /api/leads`. | Endpoint exists, but unauthenticated, duplicate-prone, and not approved for a public production agent. |
+| **SAVE** | Understand purpose and requirements. Ask for contact details only when needed; tell the customer before storing them. Save once after customer consent. | `save_real_estate_lead` → authenticated `POST /api/integrations/kipps/leads` with `Authorization` and `Idempotency-Key`. | Ready in code; requires deployment, secret configuration, and manual Kipps Function setup. |
 | **ACTION: search** | Search live, then present only returned matching listings; ask which one the customer wants to discuss. | `search_matching_properties` → public `GET /api/properties/search/match`; optionally `get_published_property_details` → public `GET /api/properties?referenceCode=...`. | Public read endpoints; suitable for controlled testing after deployment. |
 | **ACTION: visit** | Confirm listing/date/time; explain that a request is not a confirmed visit. | `request_site_visit` → `POST /api/ai/book-site-visit`. | Blocked until a secure way to retain/map ZameenAi session values is implemented. |
 | **FOLLOW-UP** | Ask permission and preferred time/channel. Report success only when a record is returned. | `schedule_customer_follow_up` → `POST /api/follow-ups`. | Disabled in production and record-only; no delivery worker. Do not claim that a reminder will be sent. |
@@ -376,8 +383,8 @@ These are operator actions. Codex has not logged in to Kipps or changed any dash
 1. **Create the agent.** Sign in to Kipps.AI. From the dashboard, choose **Create WhatsApp Agent**. Name it `ZameenAi Real Estate Sales Agent` (internal label only). Choose the AI Agent conversation engine, not a generic WhatsApp integration as a substitute. Do not connect a phone number, select **Add Number**, start Meta authorization, or deploy live messaging while the verification hold remains.
 2. **Add instructions.** Open the agent's **AI** tab. Paste the instructions from [Copy-ready agent instructions](#copy-ready-agent-instructions). Select the account-approved model/provider; keep temperature low (approximately 0.2–0.4) for factual sales responses. Do not enter credentials in the prompt.
 3. **Create and attach the Knowledge Base.** In **Knowledge Base**, create `ZameenAi Real Estate Sales KB`. Paste/import the content in [knowledge-base.md](./knowledge-base.md) as text entries. The published Kipps guide documents a 50,000-character limit per text entry. Save entries, click **Train**, wait for completion, then select the trained KB in the Agent's AI tab and save.
-4. **Add API Functions only when ready.** Open **Functions → Add Function → API Function**. Add the name, purpose/trigger description, method, URL, typed attributes, and any approved HTTP header according to the specifications above. First test only the two read-only property functions against a deployed test environment. Confirm query/body serialization and response parsing in the Playground. Do not add a credential until the backend owner has supplied a scoped integration secret through an approved secret-management process.
-5. **Configure sales stages.** Keep SAVE and FOLLOW-UP behavior disabled until their backend blockers are resolved. Test ACTION/property search using test data and real published listings from the connected test database. Do not seed invented listings into the customer KB.
+4. **Add API Functions only when ready.** Open **Functions → Add Function → API Function**. Add the name, purpose/trigger description, method, URL, typed attributes, and approved headers according to the specifications above. First test read-only property functions. Enable SAVE only after the backend owner has deployed the authenticated endpoint and provided `LEAD_INTEGRATION_API_KEY` through an approved secret-management process. Confirm that the Function can provide a unique idempotency key and correctly serialize the body in the Playground.
+5. **Configure sales stages.** Keep FOLLOW-UP behavior disabled until its backend workflow is implemented. Enable SAVE only after its authenticated integration is deployed and tested. Test ACTION/property search using real published listings from the connected test database. Do not seed invented listings into the customer KB.
 6. **Configure broker handoff.** In **Functions → Add Function → Assign to Human Agent**, choose a team member or round-robin team and write an explicit trigger description (customer asks for a person, complex/legal/financial question, complaint, or failed action). This is a Kipps dashboard action and requires the operator to choose actual team members. Do not add names, phone numbers, or contact details here unless provided by the business owner.
 7. **Save and test in the Playground.** Save agent and function changes. Use Kipps' built-in test console/Playground with simulated conversations and synthetic contact details. If the Playground's function test calls the backend, use the non-production API environment. Do not use the WhatsApp **Test** button or send real messages while deployment is on hold.
 8. **Record readiness and ownership.** Record the agent/KB names, which functions are enabled, test outcomes, and the accountable owner in the team's approved operations system. Never record API keys or session tokens in this document.

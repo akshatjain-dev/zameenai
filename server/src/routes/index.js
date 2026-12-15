@@ -6,6 +6,7 @@ const siteVisitsRoutes = require('./site-visits.routes')
 const conversationsRoutes = require('./conversations.routes')
 const followUpsRoutes = require('./follow-ups.routes')
 const developmentOnly = require('../middleware/development-only')
+const requireLeadIntegrationKey = require('../middleware/require-lead-integration-key')
 const dashboardController = require('../controllers/dashboard.controller')
 const leadsController = require('../controllers/leads.controller')
 const propertiesController = require('../controllers/properties.controller')
@@ -14,11 +15,11 @@ const aiRateLimit = require('../middleware/ai-rate-limit')
 
 const router = express.Router()
 router.use('/', healthRoutes)
-// Public customer flows. Lead creation is rate-limited by the API middleware;
-// property browsing only returns explicitly published listings.
-router.post('/leads', leadsController.create)
+// Customer lead writes require server-side integration authentication.
 router.get('/properties', propertiesController.listPublic)
 router.get('/properties/search/match', propertiesController.match)
+router.post('/integrations/kipps/leads', requireLeadIntegrationKey, leadsController.createKippsIntegration)
+router.post('/integrations/website/leads', requireLeadIntegrationKey, leadsController.createWebsiteIntegration)
 router.use('/ai', aiRateLimit, aiRoutes)
 router.use('/leads', developmentOnly, leadsRoutes)
 router.use('/properties', developmentOnly, propertiesRoutes)

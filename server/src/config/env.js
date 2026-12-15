@@ -70,6 +70,7 @@ const aiProvider = (process.env.AI_PROVIDER || 'none').trim()
 if (!/^[a-zA-Z0-9_-]{1,50}$/.test(aiProvider)) {
   errors.push('AI_PROVIDER must be a short provider identifier')
 }
+const leadIntegrationApiKey = process.env.LEAD_INTEGRATION_API_KEY?.trim() || ''
 const aiProviderModule = process.env.AI_PROVIDER_MODULE?.trim() || ''
 const aiTimeoutMs = Number(process.env.AI_TIMEOUT_MS || 10000)
 if (!Number.isInteger(aiTimeoutMs) || aiTimeoutMs < 500 || aiTimeoutMs > 60000) {
@@ -88,6 +89,7 @@ module.exports = Object.freeze({
   trustProxy,
   aiProvider,
   aiProviderModule,
+  leadIntegrationApiKey,
   aiApiKey: process.env.AI_API_KEY || '',
   aiModel: process.env.AI_MODEL || '',
   aiBaseUrl: process.env.AI_BASE_URL || '',

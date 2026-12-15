@@ -118,12 +118,15 @@ const leadSchema = new mongoose.Schema(
       maxlength: 3000,
     },
     qualification: { type: qualificationSchema, default: () => ({}) },
+    integrationIdempotencyKeyHash: { type: String, select: false },
+    integrationRequestHash: { type: String, select: false },
   },
   { timestamps: true },
 )
 
 // A phone can legitimately submit multiple enquiries, so this index is intentionally not unique.
 leadSchema.index({ phone: 1, createdAt: -1 })
+leadSchema.index({ integrationIdempotencyKeyHash: 1 }, { unique: true, sparse: true })
 leadSchema.index({ status: 1, createdAt: -1 })
 leadSchema.index({ 'qualification.status': 1, createdAt: -1 })
 leadSchema.index({ preferredLocation: 1, status: 1 })

@@ -6,7 +6,7 @@ All API responses use JSON. Successful item responses use `{ "success": true, "d
 
 ## Access and safety
 
-Authentication is not implemented yet. Lead submission and explicitly published property browsing are customer-facing public endpoints. All lead read/update/delete endpoints and all property management endpoints are development-only: when `NODE_ENV=production`, they return `503 API_DISABLED`. Site visits, conversations, follow-ups, and dashboard endpoints are also development-only. Set `NODE_ENV=production` in every public deployment. Keep management endpoints behind authentication and role-based authorization before enabling them publicly. The health endpoint remains available. No route calls Kipps.AI or a WhatsApp provider.
+There is no general user authentication. Public property browsing is read-only. Direct `POST /api/leads` and all lead management routes are development-only: when `NODE_ENV=production`, they return `503 API_DISABLED`. Customer lead submissions must use a server-side integration route protected by `LEAD_INTEGRATION_API_KEY`; never put this key in browser code. Site visits, conversations, follow-ups, and dashboard endpoints remain development-only where noted. Set `NODE_ENV=production` in every public deployment. The health endpoint remains available. No route calls Kipps.AI or a WhatsApp provider.
 
 Requests must send JSON for write operations. The API rejects unknown body/query fields, enforces a 1 MB JSON limit, and paginates lists with defaults `page=1`, `limit=20` and a maximum `limit=100`. IDs must be 24-character MongoDB ObjectIds. No route accepts raw MongoDB filters or update operators.
 
@@ -14,15 +14,45 @@ Requests must send JSON for write operations. The API rejects unknown body/query
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/api/leads` | Create a lead. |
+| POST | `/api/integrations/kipps/leads` | Create a validated, qualified WhatsApp lead; requires integration authentication and an idempotency key. |
+| POST | `/api/integrations/website/leads` | Create a validated, qualified website lead; requires integration authentication and an idempotency key. Used through the Vercel server function after Turnstile verification. |
+| POST | `/api/leads` | Development-only legacy lead creation route; returns `503 API_DISABLED` in production. |
 | GET | `/api/leads` | Search/filter/paginate leads. |
 | GET | `/api/leads/:id` | Retrieve a lead. |
 | PATCH | `/api/leads/:id` | Update allowlisted lead fields. |
 | DELETE | `/api/leads/:id` | Delete an unreferenced lead; returns `409` if related records exist. |
 
+### Kipps integration lead request
+
+`POST /api/integrations/kipps/leads` requires:
+
+- `Authorization: Bearer <LEAD_INTEGRATION_API_KEY>`
+- `Idempotency-Key: <unique key for this logical lead creation>`
+- `Content-Type: application/json`
+
+The API key must be at least 32 bytes and must be configured on the backend. The request accepts `name`, `phone`, optional `email`, `purpose` (`Buy` or `Rent`), `city`, `budget` (`min` and/or `max`), `propertyType`, optional `bhk`, and optional `notes`. `phone`, name, city, purpose, budget, and a supported property type are required. The server maps `city` to `preferredLocation`, sets source to `WhatsApp`, calculates qualification using the existing lead qualifier, and does not accept caller-supplied status or qualification fields.
+
+The first successful request returns `201` with `{ "success": true, "data": <Lead> }`. Repeating the same key and payload returns the same lead with `200` and `Idempotency-Replayed: true`. Reusing a key for a different payload returns `409 IDEMPOTENCY_KEY_REUSED`. Only a SHA-256 digest of the idempotency key and request is stored; these internal digests are not returned.
+
+The website function uses the same server-side key but sends to `/api/integrations/website/leads`, where the server sets source to `Website`. Its public Vercel entrypoint verifies Cloudflare Turnstile before forwarding the request. Direct production `POST /api/leads` is disabled.
+
+Example Kipps request:
+
+```json
+{
+  "name": "Customer Name",
+  "phone": "+91 98765 43210",
+  "purpose": "Buy",
+  "city": "Jaipur",
+  "budget": { "min": 3000000, "max": 4500000 },
+  "propertyType": "Apartment",
+  "bhk": 2
+}
+```
+
 List filters: `q` (matches name or phone), `name`, `phone`, `status`, `source`, `preferredLocation`, `budgetMin`, `budgetMax`, `propertyType`, `bhk`, `purpose`, `sortBy`, `sortOrder`, `page`, `limit`.
 
-Example create request:
+Development-only legacy create request:
 
 ```json
 {
@@ -227,6 +257,6 @@ Property recommendations accept explicit allowlisted fields:
 
 AI site-visit requests require a verified session plus a Lead phone number, a published available property ID or reference code, a future visitDate (YYYY-MM-DD), and visitTime (HH:mm, 24-hour). A successful write creates status Requested; AI does not represent it as broker-confirmed.
 
-Handoff records are stored on Conversation.handoff with status Pending, reason, request time, and brokerNotified=false. No notification integration is configured. AI conversations may initially have no Lead; once the customer explicitly provides a valid phone, a Lead is created for that session. Existing normal conversation routes still require an associated Lead.
+Handoff records are stored on Conversation.handoff with status Pending, reason, request time, and brokerNotified=false. No notification integration is configured. In non-production environments, an AI conversation may create a Lead after the customer supplies a valid phone. In production, AI chat sessions do not create new Leads; use the authenticated integration lead endpoint. Existing normal conversation management routes still require an associated Lead and remain disabled in production.
 
 The default AI_PROVIDER=none uses deterministic explicit-value extraction and fixed responses. To configure an LLM, install a backend adapter exporting generateText({ systemPrompt, messages, model, apiKey, baseUrl, signal }) or createProvider(config), then set AI_PROVIDER and AI_PROVIDER_MODULE. Optional credentials/model/URL belong only in the server environment. No provider-specific API or integration is assumed by this repository.

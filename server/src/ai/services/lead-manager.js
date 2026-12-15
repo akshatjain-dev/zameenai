@@ -1,4 +1,5 @@
 const Lead = require('../../models/Lead')
+const config = require('../../config/env')
 const { evaluateLead } = require('./lead-qualification')
 
 const sourceForChannel = { Website: 'Website', WhatsApp: 'WhatsApp', Phone: 'Manual', Email: 'Website', Other: 'Other' }
@@ -11,9 +12,9 @@ function mergeNotes(existing, preferences = []) {
   return [...lines].join('\n').slice(0, 3000)
 }
 
-async function syncLead(conversation, requirements) {
+async function syncLead(conversation, requirements, { allowCreate = !config.isProduction } = {}) {
   let lead = conversation.lead ? await Lead.findById(conversation.lead) : null
-  if (!lead && requirements.phone) {
+  if (!lead && requirements.phone && allowCreate) {
     lead = new Lead({
       phone: requirements.phone,
       source: sourceForChannel[conversation.channel] || 'Other',

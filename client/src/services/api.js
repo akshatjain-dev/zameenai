@@ -1,6 +1,15 @@
-import api from '../lib/api.js'
+import api, { inquiryApi } from '../lib/api.js'
 
-export const createLead = (lead, client = api) => client.post('/leads', lead)
+export const createLead = (
+  lead,
+  client = inquiryApi,
+  { captchaToken, idempotencyKey } = {},
+) => client.post('/api/leads', lead, {
+  headers: {
+    'Idempotency-Key': idempotencyKey,
+    'X-Turnstile-Token': captchaToken,
+  },
+})
 export const getLead = (id, client = api) => client.get(`/leads/${id}`)
 export const updateLead = (id, changes, client = api) => client.patch(`/leads/${id}`, changes)
 export const deleteLead = (id, client = api) => client.delete(`/leads/${id}`)

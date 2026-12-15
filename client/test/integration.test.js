@@ -34,10 +34,16 @@ test('inquiry validation reports missing/invalid fields and accepts valid prefer
 
 test('lead and property API services call the configured routes with payload and filters', async () => {
   const { client, calls } = makeClient()
-  await createLead({ name: 'Asha', phone: '+91 98765 43210' }, client)
+  await createLead(
+    { name: 'Asha', phone: '+91 98765 43210' },
+    client,
+    { captchaToken: 'captcha-token', idempotencyKey: 'frontend-request-0001' },
+  )
   await searchProperties({ city: 'Jaipur', minPrice: 1000000, page: 2, limit: 9 }, client)
-  assert.equal(calls[0].url, '/leads')
+  assert.equal(calls[0].url, '/api/leads')
   assert.deepEqual(JSON.parse(calls[0].data), { name: 'Asha', phone: '+91 98765 43210' })
+  assert.equal(calls[0].headers.get('X-Turnstile-Token'), 'captcha-token')
+  assert.equal(calls[0].headers.get('Idempotency-Key'), 'frontend-request-0001')
   assert.equal(calls[1].url, '/properties')
   assert.deepEqual(calls[1].params, { city: 'Jaipur', minPrice: 1000000, page: 2, limit: 9 })
 })

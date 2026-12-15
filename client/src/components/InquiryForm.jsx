@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { createLead, getApiErrorMessage } from '../services/api'
 import { toLeadPayload, validateInquiry } from '../lib/inquiry'
+import TurnstileWidget from './TurnstileWidget'
 
 const initialValues = { name: '', phone: '', email: '', budget: '', preferredLocation: '', propertyType: '', bhk: '', purpose: '' }
 
@@ -18,8 +19,14 @@ export default function InquiryForm() {
   const [errors, setErrors] = useState({})
   const [status, setStatus] = useState({ kind: '', message: '' })
   const [submitting, setSubmitting] = useState(false)
+  const [captchaToken, setCaptchaToken] = useState('')
+  const [captchaError, setCaptchaError] = useState('')
+  const [captchaResetCount, setCaptchaResetCount] = useState(0)
+  const idempotencyKeyRef = useRef(null)
+  const turnstileSiteKey = import.meta.env?.VITE_TURNSTILE_SITE_KEY
 
   const change = (event) => {
+    idempotencyKeyRef.current = null
     setValues((current) => ({ ...current, [event.target.name]: event.target.value }))
     setErrors((current) => ({ ...current, [event.target.name]: '' }))
     setStatus({ kind: '', message: '' })
@@ -31,15 +38,26 @@ export default function InquiryForm() {
     setErrors(nextErrors)
     setStatus({ kind: '', message: '' })
     if (Object.keys(nextErrors).length) return
+    if (!captchaToken) {
+      setStatus({ kind: 'error', message: 'Please complete human verification.' })
+      return
+    }
 
     setSubmitting(true)
     try {
-      await createLead(toLeadPayload(values))
+      idempotencyKeyRef.current ||= crypto.randomUUID()
+      await createLead(toLeadPayload(values), undefined, {
+        captchaToken,
+        idempotencyKey: idempotencyKeyRef.current,
+      })
+      idempotencyKeyRef.current = null
       setValues(initialValues)
       setStatus({ kind: 'success', message: 'Thank you. Your enquiry has been received.' })
     } catch (error) {
       setStatus({ kind: 'error', message: getApiErrorMessage(error) })
     } finally {
+      setCaptchaToken('')
+      setCaptchaResetCount((count) => count + 1)
       setSubmitting(false)
     }
   }
@@ -55,9 +73,23 @@ export default function InquiryForm() {
       <Field label="Property type" name="propertyType" error={errors.propertyType}><select name="propertyType" value={values.propertyType} onChange={change}><option value="">Select a type</option>{['Apartment', 'Villa', 'Plot', 'Independent House', 'Other'].map((type) => <option key={type}>{type}</option>)}</select></Field>
       <Field label="BHK (optional)" name="bhk" error={errors.bhk}><select name="bhk" value={values.bhk} onChange={change}><option value="">Any</option>{Array.from({ length: 10 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} BHK</option>)}</select></Field>
       <Field label="Looking to" name="purpose" error={errors.purpose}><select name="purpose" value={values.purpose} onChange={change}><option value="">Choose one</option><option>Buy</option><option>Rent</option></select></Field>
+      <div className="inquiry-verification">
+        {turnstileSiteKey
+          ? <TurnstileWidget
+              siteKey={turnstileSiteKey}
+              onToken={(token) => {
+                setCaptchaToken(token)
+                setCaptchaError('')
+              }}
+              onError={setCaptchaError}
+              resetCount={captchaResetCount}
+            />
+          : <p role="alert">Secure enquiry verification is not configured.</p>}
+        {captchaError && <p role="alert">{captchaError}</p>}
+      </div>
       <div className="inquiry-submit">
         {status.message && <p className={`phase-alert ${status.kind}`} role={status.kind === 'error' ? 'alert' : 'status'}>{status.kind === 'success' && <CheckCircle2 size={17} />}{status.message}</p>}
-        <button className="button button-cream" type="submit" disabled={submitting}>{submitting ? 'Sending…' : 'Send enquiry'} {!submitting && <ArrowRight size={16} />}</button>
+        <button className="button button-cream" type="submit" disabled={submitting || !turnstileSiteKey || !captchaToken}>{submitting ? 'Sending…' : 'Send enquiry'} {!submitting && <ArrowRight size={16} />}</button>
       </div>
     </form>
   </div>
