@@ -5,13 +5,22 @@ const config = require('./config/env')
 const connectDatabase = require('./config/database')
 
 async function startServer() {
-  await connectDatabase()
+  try {
+    await connectDatabase()
+  } catch (error) {
+    if (error && typeof error === 'object') error.startupStage = 'MongoDB connection'
+    throw error
+  }
   const server = http.createServer(app)
 
   await new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(config.port, () => {
-      server.removeListener('error', reject)
+    const onError = (error) => {
+      if (error && typeof error === 'object') error.startupStage = 'HTTP server listener'
+      reject(error)
+    }
+    server.once('error', onError)
+    server.listen(config.port, '0.0.0.0', () => {
+      server.removeListener('error', onError)
       resolve()
     })
   })
@@ -43,7 +52,13 @@ async function startServer() {
 }
 
 async function reportStartupFailure(error) {
-  console.error('[startup] Server startup failed; check environment configuration and MongoDB connectivity.', {
+  const stage = error?.startupStage || 'Server startup'
+  const guidance = stage === 'MongoDB connection'
+    ? 'Check MONGODB_URI, MongoDB Atlas network access, and database-user permissions. The connection string is not logged.'
+    : error?.code === 'EADDRINUSE'
+      ? `Port ${config.port} is already in use. Stop the owning service or configure a different PORT.`
+      : 'Check the deployment environment and server configuration.'
+  console.error(`[startup] ${stage} failed. ${guidance}`, {
     name: error?.name || 'Error',
     code: error?.code || undefined,
   })

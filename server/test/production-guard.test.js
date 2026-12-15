@@ -71,4 +71,8 @@ test('Production permits customer inquiry and published listing search, and bloc
   const health = await fetch(`${baseUrl}/api/health`)
   assert.equal(health.status, 200)
   assert.equal((await health.json()).database, 'connected')
+
+  const renderHealth = await fetch(`${baseUrl}/health`)
+  assert.equal(renderHealth.status, 200)
+  assert.equal((await renderHealth.json()).database, 'connected')
 })

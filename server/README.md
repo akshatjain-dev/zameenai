@@ -18,9 +18,31 @@ The server validates required configuration at startup. It does not contain data
 | `CORS_ORIGINS` | Production | Comma-separated frontend origins. Development defaults to Vite on localhost port `5173`. |
 | `TRUST_PROXY` | No | `false` by default; set a fixed hop count only when the API is behind known trusted proxies. |
 
+## Render deployment
+
+Create a Render **Web Service** from this repository with:
+
+- **Root Directory:** `server`
+- **Build Command:** `npm ci`
+- **Start Command:** `npm start`
+- **Health Check Path:** `/health`
+
+Set these environment variables in Render (do not commit their values):
+
+- `MONGODB_URI` — required MongoDB Atlas connection string. Atlas must allow connections from the deployed Render service.
+- `NODE_ENV` — set to `production`.
+- `CORS_ORIGINS` — the exact deployed Vercel frontend origin, such as `https://your-project.vercel.app` (scheme and host only; no path or trailing slash). For a Vercel preview/custom domain, include each origin that should access the API, separated by commas.
+
+Render supplies `PORT` to the service; the server also falls back to `5000` when it is not set. Do not hard-code a production port. The listener binds to `0.0.0.0`.
+
+In Vercel, set `VITE_API_BASE_URL` to the Render service URL followed by `/api`, for example `https://your-service.onrender.com/api`, then redeploy the frontend. The default `/api` is suitable for local Vite proxying but otherwise targets the Vercel origin; no Vercel rewrite is configured here. Keep `VITE_DEV_API_PROXY_TARGET` for local development only.
+
+The root `GET /health` endpoint is intended for Render's health check and reports HTTP 200 only while MongoDB is connected. `GET /api/health` remains available for compatibility. Production management APIs remain disabled until authentication and authorization are implemented; deploying the service does not make those APIs available.
+
 ## Endpoints
 
 - `GET /` retains the original backend status response.
+- `GET /health` returns service and MongoDB connection status for platform health checks.
 - `GET /api/health` returns service and MongoDB connection status without exposing connection details.
 - See [docs/api.md](./docs/api.md) for management API routes, filters, request examples, response formats, and the development-only deployment guard.
 
