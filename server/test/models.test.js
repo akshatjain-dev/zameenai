@@ -6,6 +6,7 @@ const Property = require('../src/models/Property')
 const SiteVisit = require('../src/models/SiteVisit')
 const Conversation = require('../src/models/Conversation')
 const FollowUp = require('../src/models/FollowUp')
+const KippsLeadDeduplication = require('../src/models/KippsLeadDeduplication')
 
 const objectId = () => new mongoose.Types.ObjectId()
 async function validationErrors(document) {
@@ -184,6 +185,19 @@ test('Every model enables createdAt/updatedAt timestamps and has query indexes',
   assert.ok(hasIndex(Conversation, { channel: 1, 'messages.externalMessageId': 1 }, (options) => options.unique === true))
   assert.ok(hasIndex(FollowUp, { lead: 1, scheduledAt: 1, status: 1 }))
   assert.ok(hasIndex(FollowUp, { conversation: 1, scheduledAt: 1 }))
+})
+
+test('Kipps lead deduplication declares its unique fingerprint and zero-second TTL indexes', () => {
+  assert.ok(hasIndex(
+    KippsLeadDeduplication,
+    { fingerprintHash: 1 },
+    (options) => options.unique === true,
+  ))
+  assert.ok(hasIndex(
+    KippsLeadDeduplication,
+    { expiresAt: 1 },
+    (options) => options.expireAfterSeconds === 0,
+  ))
 })
 
 test('Related records use separate ObjectId references', () => {

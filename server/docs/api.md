@@ -14,7 +14,7 @@ Requests must send JSON for write operations. The API rejects unknown body/query
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/api/integrations/kipps/leads` | Create a validated, qualified WhatsApp lead; requires integration authentication and an idempotency key. |
+| POST | `/api/integrations/kipps/leads` | Create a validated, qualified WhatsApp lead; requires integration authentication and supports an optional idempotency key. |
 | POST | `/api/integrations/website/leads` | Create a validated, qualified website lead; requires integration authentication and an idempotency key. Used through the Vercel server function after Turnstile verification. |
 | POST | `/api/leads` | Development-only legacy lead creation route; returns `503 API_DISABLED` in production. |
 | GET | `/api/leads` | Search/filter/paginate leads. |
@@ -27,12 +27,15 @@ Requests must send JSON for write operations. The API rejects unknown body/query
 `POST /api/integrations/kipps/leads` requires:
 
 - `Authorization: Bearer <LEAD_INTEGRATION_API_KEY>`
-- `Idempotency-Key: <unique key for this logical lead creation>`
 - `Content-Type: application/json`
+
+`Idempotency-Key` is optional for Kipps. When omitted, the server hashes the normalized phone, purpose, city, budget, property type, and BHK to form a deterministic fingerprint. Identical fingerprints return the existing lead during the configured deduplication window, which defaults to 10 minutes (`KIPPS_LEAD_DEDUP_WINDOW_MS=600000`; accepted range: 1000–604800000 ms). After the window expires, a new identical inquiry creates a new lead. The fingerprint is reserved with a unique MongoDB index so concurrent matching requests cannot create duplicate leads. Phone formatting and city casing/whitespace are normalized for matching.
+
+If `Idempotency-Key` is supplied, it must contain 16–128 URL-safe characters. The existing explicit-key behavior applies: the same key and same payload returns the existing lead; the same key with a different payload returns `409 IDEMPOTENCY_KEY_REUSED`. Do not configure one static key in Kipps if you want the fingerprint fallback; omit that header in the Kipps Function. Website submissions continue to require their own caller-supplied key and Turnstile verification.
 
 The API key must be at least 32 bytes and must be configured on the backend. The request accepts `name`, `phone`, optional `email`, `purpose` (`Buy` or `Rent`), `city`, `budget` (`min` and/or `max`), `propertyType`, optional `bhk`, and optional `notes`. `phone`, name, city, purpose, budget, and a supported property type are required. The server maps `city` to `preferredLocation`, sets source to `WhatsApp`, calculates qualification using the existing lead qualifier, and does not accept caller-supplied status or qualification fields.
 
-The first successful request returns `201` with `{ "success": true, "data": <Lead> }`. Repeating the same key and payload returns the same lead with `200` and `Idempotency-Replayed: true`. Reusing a key for a different payload returns `409 IDEMPOTENCY_KEY_REUSED`. Only a SHA-256 digest of the idempotency key and request is stored; these internal digests are not returned.
+The first successful request returns `201` with `{ "success": true, "data": <Lead> }`. A replay returns the same lead with `200` and `Idempotency-Replayed: true`. Only SHA-256 digests used for matching are stored; internal digests are not returned.
 
 The website function uses the same server-side key but sends to `/api/integrations/website/leads`, where the server sets source to `Website`. Its public Vercel entrypoint verifies Cloudflare Turnstile before forwarding the request. Direct production `POST /api/leads` is disabled.
 

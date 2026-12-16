@@ -71,6 +71,10 @@ if (!/^[a-zA-Z0-9_-]{1,50}$/.test(aiProvider)) {
   errors.push('AI_PROVIDER must be a short provider identifier')
 }
 const leadIntegrationApiKey = process.env.LEAD_INTEGRATION_API_KEY?.trim() || ''
+const kippsLeadDedupWindowMs = Number(process.env.KIPPS_LEAD_DEDUP_WINDOW_MS || 10 * 60 * 1000)
+if (!Number.isInteger(kippsLeadDedupWindowMs) || kippsLeadDedupWindowMs < 1000 || kippsLeadDedupWindowMs > 7 * 24 * 60 * 60 * 1000) {
+  errors.push('KIPPS_LEAD_DEDUP_WINDOW_MS must be an integer between 1000 and 604800000')
+}
 const aiProviderModule = process.env.AI_PROVIDER_MODULE?.trim() || ''
 const aiTimeoutMs = Number(process.env.AI_TIMEOUT_MS || 10000)
 if (!Number.isInteger(aiTimeoutMs) || aiTimeoutMs < 500 || aiTimeoutMs > 60000) {
@@ -90,6 +94,7 @@ module.exports = Object.freeze({
   aiProvider,
   aiProviderModule,
   leadIntegrationApiKey,
+  kippsLeadDedupWindowMs,
   aiApiKey: process.env.AI_API_KEY || '',
   aiModel: process.env.AI_MODEL || '',
   aiBaseUrl: process.env.AI_BASE_URL || '',

@@ -11,8 +11,9 @@ const Property = require('../src/models/Property')
 const SiteVisit = require('../src/models/SiteVisit')
 const Conversation = require('../src/models/Conversation')
 const FollowUp = require('../src/models/FollowUp')
+const KippsLeadDeduplication = require('../src/models/KippsLeadDeduplication')
 
-const models = [Lead, Property, SiteVisit, Conversation, FollowUp]
+const models = [Lead, Property, SiteVisit, Conversation, FollowUp, KippsLeadDeduplication]
 let mongo
 let server
 let baseUrl
@@ -235,7 +236,104 @@ test('Kipps lead integration authenticates, validates, qualifies, and idempotent
   assert.equal(websiteLead.payload.data.source, 'Website')
 })
 
-test('Kipps lead integration rejects missing/invalid keys and invalid lead data', async () => {
+test('Kipps lead fallback creates a lead and replays an identical inquiry within the configured window', async () => {
+  const headers = { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` }
+  const body = {
+    name: 'Asha Sharma',
+    phone: '+91 90000 41111',
+    purpose: 'Buy',
+    city: 'Jaipur',
+    budget: { min: 3000000, max: 4500000 },
+    propertyType: 'Apartment',
+    bhk: 2,
+  }
+
+  const created = await api('/api/integrations/kipps/leads', { method: 'POST', headers, body })
+  assert.equal(created.status, 201)
+  assert.equal(created.payload.data.source, 'WhatsApp')
+
+  const replay = await api('/api/integrations/kipps/leads', {
+    method: 'POST',
+    headers,
+    body: { ...body, phone: '+919000041111', city: ' jaipur ' },
+  })
+  assert.equal(replay.status, 200)
+  assert.equal(replay.headers.get('idempotency-replayed'), 'true')
+  assert.equal(replay.payload.data._id, created.payload.data._id)
+  assert.equal(await Lead.countDocuments({}), 1)
+})
+
+test('Kipps lead fallback creates a separate lead for a different customer', async () => {
+  const headers = { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` }
+  const body = {
+    name: 'Asha Sharma',
+    phone: '+91 90000 42222',
+    purpose: 'Buy',
+    city: 'Jaipur',
+    budget: { max: 4500000 },
+    propertyType: 'Apartment',
+    bhk: 2,
+  }
+  const first = await api('/api/integrations/kipps/leads', { method: 'POST', headers, body })
+  const second = await api('/api/integrations/kipps/leads', {
+    method: 'POST',
+    headers,
+    body: { ...body, name: 'Rahul Mehta', phone: '+91 90000 43333' },
+  })
+
+  assert.equal(first.status, 201)
+  assert.equal(second.status, 201)
+  assert.notEqual(second.payload.data._id, first.payload.data._id)
+  assert.equal(await Lead.countDocuments({}), 2)
+})
+
+test('Kipps lead fallback creates a new lead after its deduplication window expires', async () => {
+  const headers = { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` }
+  const body = {
+    name: 'Asha Sharma',
+    phone: '+91 90000 44444',
+    purpose: 'Rent',
+    city: 'Jaipur',
+    budget: { max: 30000 },
+    propertyType: 'Apartment',
+    bhk: 2,
+  }
+  const first = await api('/api/integrations/kipps/leads', { method: 'POST', headers, body })
+  assert.equal(first.status, 201)
+  await KippsLeadDeduplication.updateOne(
+    { lead: first.payload.data._id },
+    { $set: { expiresAt: new Date(Date.now() - 1000) } },
+  )
+
+  const afterWindow = await api('/api/integrations/kipps/leads', { method: 'POST', headers, body })
+  assert.equal(afterWindow.status, 201)
+  assert.notEqual(afterWindow.payload.data._id, first.payload.data._id)
+  assert.equal(await Lead.countDocuments({}), 2)
+})
+
+test('concurrent identical Kipps fallback submissions create only one lead', async () => {
+  const headers = { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` }
+  const body = {
+    name: 'Asha Sharma',
+    phone: '+91 90000 45555',
+    purpose: 'Buy',
+    city: 'Jaipur',
+    budget: { min: 3000000, max: 4500000 },
+    propertyType: 'Villa',
+    bhk: 3,
+  }
+  const [first, concurrentReplay] = await Promise.all([
+    api('/api/integrations/kipps/leads', { method: 'POST', headers, body }),
+    api('/api/integrations/kipps/leads', { method: 'POST', headers, body }),
+  ])
+
+  assert.deepEqual([first.status, concurrentReplay.status].sort(), [200, 201])
+  assert.equal(first.payload.data._id, concurrentReplay.payload.data._id)
+  assert.equal(await Lead.countDocuments({}), 1)
+  assert.equal(await KippsLeadDeduplication.countDocuments({}), 1)
+})
+
+test('Kipps lead integration rejects missing/invalid authorization and invalid lead data', async () => {
   const body = {
     name: 'Asha Sharma',
     phone: '+91 98765 43210',
@@ -251,14 +349,14 @@ test('Kipps lead integration rejects missing/invalid keys and invalid lead data'
 
   const missingKey = await api('/api/integrations/kipps/leads', {
     method: 'POST',
-    headers: { 'Idempotency-Key': 'kipps-request-missing-key' },
+    headers: {},
     body,
   })
   assert.equal(missingKey.status, 401)
 
   const invalidKey = await api('/api/integrations/kipps/leads', {
     method: 'POST',
-    headers: { Authorization: 'Bearer invalid-integration-key', 'Idempotency-Key': 'kipps-request-invalid-key' },
+    headers: { Authorization: 'Bearer invalid-integration-key' },
     body,
   })
   assert.equal(invalidKey.status, 401)

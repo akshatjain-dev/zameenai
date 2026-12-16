@@ -1,5 +1,7 @@
 const { createHash } = require('node:crypto')
 const Lead = require('../models/Lead')
+const KippsLeadDeduplication = require('../models/KippsLeadDeduplication')
+const config = require('../config/env')
 const ApiError = require('../utils/api-error')
 const { assertAllowedFields, assertNestedObject } = require('../utils/request')
 const { evaluateLead } = require('../ai/services/lead-qualification')
@@ -117,7 +119,8 @@ function publicLead(lead) {
 }
 
 async function create(body, idempotencyKey, source) {
-  if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+  const useKippsFallback = source === 'WhatsApp' && idempotencyKey == null
+  if (!useKippsFallback && (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey))) {
     throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key must be 16 to 128 URL-safe characters.')
   }
 
@@ -135,8 +138,18 @@ async function create(body, idempotencyKey, source) {
   }
 
   const normalizedRequest = { ...input, source }
-  const keyHash = digest(idempotencyKey)
   const requestHash = digest(JSON.stringify(normalizedRequest))
+  const fallbackFingerprintHash = useKippsFallback
+    ? digest(JSON.stringify({
+      phone: input.phone.replace(/\D/g, ''),
+      purpose: input.purpose.toLowerCase(),
+      city: input.city.toLocaleLowerCase('en-IN'),
+      budget: { min: input.budget.min ?? null, max: input.budget.max ?? null },
+      propertyType: input.propertyType,
+      bhk: input.bhk ?? null,
+    }))
+    : null
+  const keyHash = useKippsFallback ? null : digest(idempotencyKey)
   const leadPayload = {
     name: input.name,
     phone: input.phone,
@@ -155,8 +168,53 @@ async function create(body, idempotencyKey, source) {
       budgetConfirmed: qualification.budgetConfirmed,
       timeline: qualification.timeline,
     },
-    integrationIdempotencyKeyHash: keyHash,
+    ...(keyHash ? { integrationIdempotencyKeyHash: keyHash } : {}),
     integrationRequestHash: requestHash,
+  }
+
+  if (useKippsFallback) {
+    const now = new Date()
+    const candidateLeadId = new Lead()._id
+    let reservation
+    try {
+      reservation = await KippsLeadDeduplication.findOneAndUpdate(
+        { fingerprintHash: fallbackFingerprintHash, expiresAt: { $lte: now } },
+        {
+          $set: {
+            lead: candidateLeadId,
+            expiresAt: new Date(now.getTime() + config.kippsLeadDedupWindowMs),
+          },
+        },
+        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
+      )
+    } catch (error) {
+      if (error.code !== 11000) throw error
+      reservation = await KippsLeadDeduplication.findOne({ fingerprintHash: fallbackFingerprintHash })
+      if (!reservation || reservation.expiresAt <= now) {
+        // An expired reservation may have been claimed or removed between the upsert and read.
+        return create(body, undefined, source)
+      }
+    }
+
+    const replayed = !reservation.lead.equals(candidateLeadId)
+    const fallbackLeadPayload = {
+      _id: reservation.lead,
+      ...leadPayload,
+      integrationIdempotencyKeyHash: digest(`kipps-fallback:${fallbackFingerprintHash}:${reservation.lead}`),
+    }
+    let lead
+    try {
+      lead = await Lead.findOneAndUpdate(
+        { _id: reservation.lead },
+        { $setOnInsert: fallbackLeadPayload },
+        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: false },
+      ).select('+integrationRequestHash')
+    } catch (error) {
+      if (error.code !== 11000) throw error
+      lead = await Lead.findById(reservation.lead).select('+integrationRequestHash')
+      if (!lead) throw error
+    }
+    return { lead: publicLead(lead), replayed }
   }
 
   try {
