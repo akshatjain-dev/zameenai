@@ -124,7 +124,10 @@ async function create(body, idempotencyKey, source) {
     throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key must be 16 to 128 URL-safe characters.')
   }
 
-  const input = validateRequest(body)
+  const requestBody = source === 'WhatsApp' && typeof body?.budget === 'number'
+    ? { ...body, budget: { max: body.budget } }
+    : body
+  const input = validateRequest(requestBody)
   const qualification = evaluateLead({
     phone: input.phone,
     budget: input.budget,

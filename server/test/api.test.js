@@ -236,6 +236,54 @@ test('Kipps lead integration authenticates, validates, qualifies, and idempotent
   assert.equal(websiteLead.payload.data.source, 'Website')
 })
 
+test('Kipps integration normalizes a numeric budget to a maximum budget', async () => {
+  const response = await api('/api/integrations/kipps/leads', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` },
+    body: {
+      name: 'Numeric Budget Customer',
+      phone: '+91 90000 36666',
+      purpose: 'Buy',
+      city: 'Jaipur',
+      budget: 4500000,
+      propertyType: 'Apartment',
+      bhk: 2,
+    },
+  })
+
+  assert.equal(response.status, 201)
+  assert.deepEqual(response.payload.data.budget, { max: 4500000 })
+  assert.equal(response.payload.data.source, 'WhatsApp')
+})
+
+test('Kipps integration continues to accept object budgets; website integration remains object-only', async () => {
+  const authorization = `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}`
+  const objectBudgetLead = {
+    name: 'Object Budget Customer',
+    phone: '+91 90000 37777',
+    purpose: 'Buy',
+    city: 'Jaipur',
+    budget: { min: 3000000, max: 4500000 },
+    propertyType: 'Apartment',
+    bhk: 2,
+  }
+  const kippsResponse = await api('/api/integrations/kipps/leads', {
+    method: 'POST',
+    headers: { Authorization: authorization, 'Idempotency-Key': 'kipps-object-budget-0001' },
+    body: objectBudgetLead,
+  })
+  assert.equal(kippsResponse.status, 201)
+  assert.deepEqual(kippsResponse.payload.data.budget, { min: 3000000, max: 4500000 })
+
+  const websiteResponse = await api('/api/integrations/website/leads', {
+    method: 'POST',
+    headers: { Authorization: authorization, 'Idempotency-Key': 'website-number-budget-01' },
+    body: { ...objectBudgetLead, phone: '+91 90000 38888', budget: 4500000 },
+  })
+  assert.equal(websiteResponse.status, 400)
+  assert.equal(websiteResponse.payload.error.code, 'INVALID_BODY')
+})
+
 test('Kipps lead fallback creates a lead and replays an identical inquiry within the configured window', async () => {
   const headers = { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` }
   const body = {
