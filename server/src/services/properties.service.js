@@ -151,8 +151,12 @@ async function remove(id) {
 
 function matchScoreExpressions(requirements) {
   const parts = []
-  if (requirements.preferredLocation) {
-    const location = requirements.preferredLocation.toLocaleLowerCase()
+  if (requirements.locationParts?.length === 2) {
+    const [locality, city] = requirements.locationParts.map((part) => part.toLocaleLowerCase())
+    parts.push({ $cond: [{ $eq: [{ $toLower: '$location.locality' }, locality] }, 5, 0] })
+    parts.push({ $cond: [{ $eq: [{ $toLower: '$location.city' }, city] }, 3, 0] })
+  } else if (requirements.locationParts?.length === 1) {
+    const location = requirements.locationParts[0].toLocaleLowerCase()
     parts.push({ $cond: [{ $eq: [{ $toLower: '$location.locality' }, location] }, 5, 0] })
     parts.push({ $cond: [{ $eq: [{ $toLower: '$location.city' }, location] }, 3, 0] })
   }
@@ -170,6 +174,12 @@ async function match(query) {
     : String(query.preferredLocation).trim()
   if (preferredLocation && (preferredLocation.length > 100 || !preferredLocation)) {
     throw new ApiError(400, 'INVALID_QUERY', 'preferredLocation must contain 1 to 100 characters.')
+  }
+  const locationParts = preferredLocation
+    ? preferredLocation.split(',').map((part) => part.trim()).filter(Boolean)
+    : []
+  if (locationParts.length > 2) {
+    throw new ApiError(400, 'INVALID_QUERY', 'preferredLocation may contain a locality and city separated by a comma.')
   }
   const bhk = parseNumberParam(query, 'bhk', { min: 1, max: 20 })
   if (bhk !== undefined && !Number.isInteger(bhk)) {
@@ -191,12 +201,16 @@ async function match(query) {
   }
   if (bhk !== undefined) filter.bhk = bhk
   if (propertyType) filter.propertyType = propertyType
-  if (preferredLocation) {
-    const matcher = new RegExp(escapeRegex(preferredLocation), 'i')
+  if (locationParts.length === 1) {
+    const matcher = new RegExp(escapeRegex(locationParts[0]), 'i')
     filter.$or = [{ 'location.locality': matcher }, { 'location.city': matcher }]
+  } else if (locationParts.length === 2) {
+    filter.$and = locationParts.map((part, index) => ({
+      [index === 0 ? 'location.locality' : 'location.city']: new RegExp(escapeRegex(part), 'i'),
+    }))
   }
 
-  const score = matchScoreExpressions({ preferredLocation, bhk, propertyType })
+  const score = matchScoreExpressions({ locationParts, bhk, propertyType })
   const [result] = await Property.aggregate([
     { $match: filter },
     { $addFields: { relevanceScore: score } },

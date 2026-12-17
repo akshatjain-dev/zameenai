@@ -477,6 +477,38 @@ test('Property APIs filter and search, preserve nested fields on patch, match by
   assert.equal((await api(`/api/properties/${unavailable._id}`)).status, 404)
 })
 
+test('Property match supports locality and city location inputs', async () => {
+  const vaishali = await createProperty({ referenceCode: 'LOC-1' })
+  const mansarovar = await createProperty({
+    referenceCode: 'LOC-2',
+    location: { locality: 'Mansarovar', city: 'Jaipur', state: 'Rajasthan' },
+  })
+  const vaishaliInAjmer = await createProperty({
+    referenceCode: 'LOC-3',
+    location: { locality: 'Vaishali Nagar', city: 'Ajmer', state: 'Rajasthan' },
+  })
+
+  const combined = await api('/api/properties/search/match?preferredLocation=vAiShAlI%20nAgAr%2C%20jAiPuR')
+  assert.equal(combined.status, 200)
+  assert.deepEqual(combined.payload.data.map((property) => property._id), [vaishali._id])
+
+  const cityOnly = await api('/api/properties/search/match?preferredLocation=Jaipur')
+  assert.equal(cityOnly.status, 200)
+  assert.deepEqual(new Set(cityOnly.payload.data.map((property) => property._id)), new Set([vaishali._id, mansarovar._id]))
+
+  const localityOnly = await api('/api/properties/search/match?preferredLocation=Vaishali%20Nagar')
+  assert.equal(localityOnly.status, 200)
+  assert.deepEqual(new Set(localityOnly.payload.data.map((property) => property._id)), new Set([vaishali._id, vaishaliInAjmer._id]))
+
+  const extraWhitespace = await api('/api/properties/search/match?preferredLocation=%20%20Vaishali%20Nagar%20%20%2C%20%20Jaipur%20%20')
+  assert.equal(extraWhitespace.status, 200)
+  assert.deepEqual(extraWhitespace.payload.data.map((property) => property._id), [vaishali._id])
+
+  const noMatch = await api('/api/properties/search/match?preferredLocation=Vaishali%20Nagar%2C%20Jodhpur')
+  assert.equal(noMatch.status, 200)
+  assert.deepEqual(noMatch.payload.data, [])
+})
+
 test('Public property browsing only returns explicitly published listings', async () => {
   const visible = await createProperty({ referenceCode: 'PUB-100', isPublished: true })
   const hidden = await createProperty({ referenceCode: 'PRV-100', isPublished: false })
