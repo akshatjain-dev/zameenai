@@ -27,7 +27,13 @@ app.use(cors({
   credentials: false,
   maxAge: 600,
 }))
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({
+  limit: '1mb',
+  type(req) {
+    if (req.method === 'GET' && req.path === '/api/integrations/kipps/properties/search') return false
+    return req.is(['application/json', 'application/*+json'])
+  },
+}))
 app.get('/', getRoot)
 app.get('/health', getHealth)
 app.use('/api', apiRateLimit, apiRoutes)

@@ -10,6 +10,7 @@ const requireLeadIntegrationKey = require('../middleware/require-lead-integratio
 const dashboardController = require('../controllers/dashboard.controller')
 const leadsController = require('../controllers/leads.controller')
 const propertiesController = require('../controllers/properties.controller')
+const kippsPropertySearchController = require('../controllers/kipps-property-search.controller')
 const aiRoutes = require('./ai.routes')
 const aiRateLimit = require('../middleware/ai-rate-limit')
 
@@ -18,6 +19,12 @@ router.use('/', healthRoutes)
 // Customer lead writes require server-side integration authentication.
 router.get('/properties', propertiesController.listPublic)
 router.get('/properties/search/match', propertiesController.match)
+router.get(
+  '/integrations/kipps/properties/search',
+  kippsPropertySearchController.traceSearch,
+  requireLeadIntegrationKey,
+  kippsPropertySearchController.search,
+)
 router.post('/integrations/kipps/leads', requireLeadIntegrationKey, leadsController.createKippsIntegration)
 router.post('/integrations/website/leads', requireLeadIntegrationKey, leadsController.createWebsiteIntegration)
 router.use('/ai', aiRateLimit, aiRoutes)
