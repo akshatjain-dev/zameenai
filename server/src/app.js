@@ -8,12 +8,14 @@ const { getHealth } = require('./controllers/health.controller')
 const apiRateLimit = require('./middleware/api-rate-limit')
 const notFound = require('./middleware/not-found')
 const errorHandler = require('./middleware/error-handler')
+const requestDiagnostics = require('./middleware/request-diagnostics')
 
 const app = express()
 
 app.disable('x-powered-by')
 if (config.trustProxy !== false) app.set('trust proxy', config.trustProxy)
 
+app.use(requestDiagnostics)
 app.use(helmet())
 app.use(cors({
   origin(origin, callback) {

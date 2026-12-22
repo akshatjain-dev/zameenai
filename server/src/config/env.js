@@ -64,7 +64,12 @@ function parseTrustProxy(value) {
   return false
 }
 
-const trustProxy = parseTrustProxy(process.env.TRUST_PROXY?.trim())
+const trustProxySetting = process.env.TRUST_PROXY?.trim()
+const trustProxy = trustProxySetting
+  ? parseTrustProxy(trustProxySetting)
+  : nodeEnv === 'production'
+    ? 1
+    : false
 
 const aiProvider = (process.env.AI_PROVIDER || 'none').trim()
 if (!/^[a-zA-Z0-9_-]{1,50}$/.test(aiProvider)) {
