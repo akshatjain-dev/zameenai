@@ -76,6 +76,11 @@ if (!/^[a-zA-Z0-9_-]{1,50}$/.test(aiProvider)) {
   errors.push('AI_PROVIDER must be a short provider identifier')
 }
 const leadIntegrationApiKey = process.env.LEAD_INTEGRATION_API_KEY?.trim() || ''
+const resendApiKey = process.env.RESEND_API_KEY?.trim() || ''
+const emailFrom = process.env.EMAIL_FROM?.trim() || 'ZameenAi <onboarding@resend.dev>'
+const brokerNotificationEmail = process.env.BROKER_NOTIFICATION_EMAIL?.trim() || ''
+if (emailFrom && !/^[^<>]+<[^<>\s]+@[^<>\s]+>$|^[^\s@]+@[^\s@]+$/.test(emailFrom)) errors.push('EMAIL_FROM must be an email address or a name plus email address')
+if (brokerNotificationEmail && !/^[^\s@]+@[^\s@]+$/.test(brokerNotificationEmail)) errors.push('BROKER_NOTIFICATION_EMAIL must be a valid email address')
 const kippsLeadDedupWindowMs = Number(process.env.KIPPS_LEAD_DEDUP_WINDOW_MS || 10 * 60 * 1000)
 if (!Number.isInteger(kippsLeadDedupWindowMs) || kippsLeadDedupWindowMs < 1000 || kippsLeadDedupWindowMs > 7 * 24 * 60 * 60 * 1000) {
   errors.push('KIPPS_LEAD_DEDUP_WINDOW_MS must be an integer between 1000 and 604800000')
@@ -99,6 +104,9 @@ module.exports = Object.freeze({
   aiProvider,
   aiProviderModule,
   leadIntegrationApiKey,
+  resendApiKey,
+  emailFrom,
+  brokerNotificationEmail,
   kippsLeadDedupWindowMs,
   aiApiKey: process.env.AI_API_KEY || '',
   aiModel: process.env.AI_MODEL || '',

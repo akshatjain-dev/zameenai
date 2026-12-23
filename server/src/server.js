@@ -4,10 +4,11 @@ const app = require('./app')
 const config = require('./config/env')
 const connectDatabase = require('./config/database')
 const KippsLeadDeduplication = require('./models/KippsLeadDeduplication')
+const SiteVisitEmailOutbox = require('./models/SiteVisitEmailOutbox')
 
 async function startServer({
   connect = connectDatabase,
-  initializeIndexes = () => KippsLeadDeduplication.init(),
+  initializeIndexes = () => Promise.all([KippsLeadDeduplication.init(), SiteVisitEmailOutbox.init()]),
   createServer = () => http.createServer(app),
   port = config.port,
   host = '0.0.0.0',

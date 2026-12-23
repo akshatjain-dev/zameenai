@@ -156,6 +156,10 @@ Content-Type: application/json
 
 Success response: `201 { "success": true, "data": { "_id": "...", "lead": "...", "property": "...", "visitDate": "2030-06-10T00:00:00.000Z", "visitTime": "14:30", "timeZone": "Asia/Kolkata", "bookingStatus": "Requested" } }`. Authentication failures return `401`, invalid input returns `400`, missing linked records return `404`, and duplicate active bookings return `409`.
 
+After the site visit is saved, the API creates a unique MongoDB email outbox item and attempts to notify `BROKER_NOTIFICATION_EMAIL` using Resend. The message includes customer and property details and prominently says `REQUESTED — NOT CONFIRMED`. Delivery errors do not change the successful `201` site-visit response. Resend uses `site-visit/<siteVisitId>` as an idempotency key.
+
+Due email items can be retried with `POST /api/integrations/kipps/site-visits/email-retries`, protected by the same `Authorization: Bearer <LEAD_INTEGRATION_API_KEY>` header. The optional body is `{ "limit": 25 }`; valid limits are 1–25, with a default of 25. Response: `200 { "success": true, "data": { "processed": 2, "sent": 1, "failed": 1 } }`. Retries use backoff and stop after five total attempts. Configure server environment variables `RESEND_API_KEY`, `EMAIL_FROM` (defaults to `ZameenAi <onboarding@resend.dev>`), and `BROKER_NOTIFICATION_EMAIL`.
+
 | Method | Path | Description |
 | --- | --- | --- |
 | POST | `/api/site-visits` | Book a future visit for an existing Lead and Property. |

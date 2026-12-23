@@ -1,5 +1,7 @@
 process.env.NODE_ENV = 'test'
 process.env.LEAD_INTEGRATION_API_KEY = 'test-lead-integration-key-not-for-production'
+process.env.RESEND_API_KEY = 'test-resend-key-not-for-production'
+process.env.BROKER_NOTIFICATION_EMAIL = 'broker@example.test'
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -12,8 +14,10 @@ const SiteVisit = require('../src/models/SiteVisit')
 const Conversation = require('../src/models/Conversation')
 const FollowUp = require('../src/models/FollowUp')
 const KippsLeadDeduplication = require('../src/models/KippsLeadDeduplication')
+const SiteVisitEmailOutbox = require('../src/models/SiteVisitEmailOutbox')
+const siteVisitEmails = require('../src/services/site-visit-email-outbox.service')
 
-const models = [Lead, Property, SiteVisit, Conversation, FollowUp, KippsLeadDeduplication]
+const models = [Lead, Property, SiteVisit, Conversation, FollowUp, KippsLeadDeduplication, SiteVisitEmailOutbox]
 let mongo
 let server
 let baseUrl
@@ -581,6 +585,52 @@ test('Kipps site visit integration authenticates, validates and saves only Reque
   const duplicate = await api(path, { method: 'POST', headers, body })
   assert.equal(duplicate.status, 409)
   assert.equal(duplicate.payload.error.code, 'DUPLICATE_SITE_VISIT')
+})
+
+test('Kipps site visit emails are sent once; failures remain retryable without undoing the visit', async () => {
+  const lead = await createLead({ name: 'Outbox Test Customer', phone: '+91 90000 00012' })
+  const property = await createProperty({ title: 'Outbox Demo Apartment', referenceCode: 'OUTBOX-1' })
+  const headers = { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` }
+  const path = '/api/integrations/kipps/site-visits'
+  const body = { lead: lead._id, property: property._id, visitDate: dateAfter(3), visitTime: '15:00', timeZone: 'Asia/Kolkata' }
+  const sentPayloads = []
+  siteVisitEmails.setClientForTests({ emails: { async send(payload, options) { sentPayloads.push({ payload, options }); return { data: { id: 'email-test-1' } } } } })
+  const created = await api(path, { method: 'POST', headers, body })
+  assert.equal(created.status, 201)
+  assert.equal(await SiteVisitEmailOutbox.countDocuments({ siteVisit: created.payload.data._id, status: 'Sent' }), 1)
+  assert.equal(sentPayloads.length, 1)
+  assert.match(sentPayloads[0].payload.text, /REQUESTED — NOT CONFIRMED/)
+  assert.match(sentPayloads[0].payload.text, /Outbox Test Customer/)
+  assert.match(sentPayloads[0].payload.text, /\+91 90000 00012/)
+  assert.match(sentPayloads[0].payload.text, /Outbox Demo Apartment \(OUTBOX-1\)/)
+  assert.match(sentPayloads[0].payload.text, /Vaishali Nagar, Jaipur, Rajasthan/)
+  assert.match(sentPayloads[0].payload.text, new RegExp(`Visit date: ${body.visitDate}`))
+  assert.match(sentPayloads[0].payload.text, /Visit time: 15:00 Asia\/Kolkata/)
+  assert.match(sentPayloads[0].payload.text, /Status: Requested — this visit is not confirmed\./)
+  assert.equal(sentPayloads[0].options.idempotencyKey, `site-visit/${created.payload.data._id}`)
+  const duplicate = await api(path, { method: 'POST', headers, body })
+  assert.equal(duplicate.status, 409)
+  assert.equal(sentPayloads.length, 1)
+
+  const secondProperty = await createProperty({ title: 'Retry Demo Apartment', referenceCode: 'OUTBOX-2' })
+  const failedBody = { ...body, property: secondProperty._id, visitTime: '16:00' }
+  siteVisitEmails.setClientForTests({ emails: { async send() { return { error: { message: 'provider failure' } } } } })
+  const failedBooking = await api(path, { method: 'POST', headers, body: failedBody })
+  assert.equal(failedBooking.status, 201)
+  assert.ok(await SiteVisit.exists({ _id: failedBooking.payload.data._id }))
+  const pending = await SiteVisitEmailOutbox.findOne({ siteVisit: failedBooking.payload.data._id })
+  assert.equal(pending.status, 'Pending')
+  assert.equal(pending.attempts, 1)
+
+  siteVisitEmails.setClientForTests({ emails: { async send() { return { data: { id: 'email-test-2' } } } } })
+  const retried = await siteVisitEmails.retryDue(10, new Date(Date.now() + 10 * 60_000))
+  assert.equal(retried.sent, 1)
+  assert.equal((await SiteVisitEmailOutbox.findOne({ siteVisit: failedBooking.payload.data._id })).status, 'Sent')
+  assert.equal((await api('/api/integrations/kipps/site-visits/email-retries', { method: 'POST', body: {} })).status, 401)
+  const retryResponse = await api('/api/integrations/kipps/site-visits/email-retries', { method: 'POST', headers, body: { limit: 2 } })
+  assert.equal(retryResponse.status, 200)
+  assert.deepEqual(retryResponse.payload.data, { processed: 0, sent: 0, failed: 0 })
+  siteVisitEmails.setClientForTests(null)
 })
 
 test('Conversation APIs retain message history and reject duplicate external message IDs', async () => {

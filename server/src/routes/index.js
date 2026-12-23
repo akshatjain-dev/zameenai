@@ -28,6 +28,7 @@ router.get(
 )
 router.post('/integrations/kipps/leads', requireLeadIntegrationKey, leadsController.createKippsIntegration)
 router.post('/integrations/kipps/site-visits', requireLeadIntegrationKey, siteVisitsController.createKippsRequest)
+router.post('/integrations/kipps/site-visits/email-retries', requireLeadIntegrationKey, siteVisitsController.retryKippsSiteVisitEmails)
 router.post('/integrations/website/leads', requireLeadIntegrationKey, leadsController.createWebsiteIntegration)
 router.use('/ai', aiRateLimit, aiRoutes)
 router.use('/leads', developmentOnly, leadsRoutes)

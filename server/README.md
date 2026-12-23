@@ -17,6 +17,11 @@ The server validates required configuration at startup. It does not contain data
 | `NODE_ENV` | No | `development`, `test`, or `production`; defaults to `development`. |
 | `CORS_ORIGINS` | Production | Comma-separated frontend origins. Development defaults to Vite on localhost port `5173`. |
 | `TRUST_PROXY` | No | `false` by default; set a fixed hop count only when the API is behind known trusted proxies. |
+| `RESEND_API_KEY` | No | Server-only Resend key used for broker site-visit emails. Leave unset to retain failed outbox items until configured. |
+| `EMAIL_FROM` | No | Email sender; defaults to `ZameenAi <onboarding@resend.dev>` for testing. |
+| `BROKER_NOTIFICATION_EMAIL` | No | Broker inbox for new Kipps site-visit requests. |
+
+Kipps site-visit requests are saved before broker email delivery. A MongoDB outbox record with a unique site-visit reference prevents duplicate jobs. Resend sends use a stable per-visit idempotency key. Failed deliveries remain retryable with increasing delays, at most five attempts, and 25 jobs per retry request. An authenticated retry call is `POST /api/integrations/kipps/site-visits/email-retries` with the same `Authorization: Bearer <LEAD_INTEGRATION_API_KEY>` header and optional `{ "limit": 25 }` body. Email failures never change a successfully saved visit from `Requested` or change its API success response.
 
 ## Render deployment
 
