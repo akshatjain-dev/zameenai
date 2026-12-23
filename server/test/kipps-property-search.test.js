@@ -92,7 +92,7 @@ test('empty strings and sentinel numeric values return HTTP 200 without inventin
 })
 
 test('numeric strings and lowercase property types are normalized', async () => {
-  await property()
+  const listing = await property({ referenceCode: 'SEARCH-REF-1' })
   const response = await search('?budgetMin=4000000&budgetMax=5000000&bhk=2&propertyType=apartment')
   assert.equal(response.status, 200)
   assert.equal(response.payload.status, 'ok')
@@ -103,6 +103,9 @@ test('numeric strings and lowercase property types are normalized', async () => 
     propertyType: 'Apartment',
   })
   assert.equal(response.payload.properties[0].price_text, '₹45 lakh')
+  assert.equal(response.payload.properties[0].propertyId, listing._id.toString())
+  assert.equal(mongoose.isValidObjectId(response.payload.properties[0].propertyId), true)
+  assert.equal(response.payload.properties[0].ref, 'SEARCH-REF-1')
 })
 
 test('flat and land aliases map to Apartment and Plot, and plots need no BHK', async () => {
@@ -129,6 +132,10 @@ test('city only, locality only, and locality plus city searches are supported', 
   assert.deepEqual(locality.payload.properties.map((item) => item.ref), ['CITY-1'])
   const pair = await search('?preferredLocation=Vaishali%20Nagar%2C%20Jaipur')
   assert.deepEqual(pair.payload.properties.map((item) => item.ref), ['CITY-1'])
+
+  const extraParts = await search('?preferredLocation=Vaishali%20Nagar%2C%20Jaipur%2C%20Rajasthan')
+  assert.deepEqual(extraParts.payload.properties.map((item) => item.ref), ['CITY-1'])
+  assert.ok(extraParts.payload.notes.some((note) => note.includes('only the locality and city were used')))
 })
 
 test('the adapter caps returned matches at five', async () => {

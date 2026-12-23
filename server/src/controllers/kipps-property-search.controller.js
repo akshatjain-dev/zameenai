@@ -60,10 +60,13 @@ function buildFilters(query, notes) {
   const location = firstString(query, 'preferredLocation', notes)
   if (location) {
     const parts = location.split(',').map((part) => part.trim()).filter(Boolean)
-    if (location.length > 100 || parts.length === 0 || parts.length > 2) {
+    if (location.length > 100 || parts.length === 0) {
       notes.push('preferredLocation was ignored because it must be a locality, city, or locality and city pair.')
     } else {
-      filters.preferredLocation = parts.join(', ')
+      if (parts.length > 2) {
+        notes.push('preferredLocation had extra parts; only the locality and city were used.')
+      }
+      filters.preferredLocation = parts.slice(0, 2).join(', ')
     }
   }
 
@@ -101,6 +104,7 @@ function toCompactProperty(property) {
   const referenceCode = property.referenceCode || ''
   const description = property.description || ''
   return {
+    propertyId: property._id.toString(),
     ref: referenceCode,
     title: property.title,
     type: property.propertyType,

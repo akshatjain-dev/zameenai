@@ -108,6 +108,25 @@ Match filters: `budgetMin`, `budgetMax`, `preferredLocation`, `bhk`, `propertyTy
 
 Example match request: `GET /api/properties/search/match?budgetMax=4500000&preferredLocation=Jaipur&bhk=2&propertyType=Apartment`.
 
+The authenticated Kipps adapter is `GET /api/integrations/kipps/properties/search` and requires `Authorization: Bearer <LEAD_INTEGRATION_API_KEY>`. It accepts `preferredLocation`, `budgetMin`, `budgetMax`, `bhk`, and `propertyType`. Each returned property includes `propertyId` (the MongoDB ObjectId as a string) for use in `POST /api/integrations/kipps/site-visits`; `ref` remains the listing reference code. Other listing fields remain `title`, `type`, `bhk`, `locality`, `city`, `price_inr`, `price_text`, and `is_demo`. `demo_disclaimer` is included when returned listings contain demo properties.
+
+Example Kipps property item:
+
+```json
+{
+  "propertyId": "507f1f77bcf86cd799439012",
+  "ref": "DEMO-JP-001",
+  "title": "DEMO ONLY — 2 BHK Apartment in Vaishali Nagar",
+  "type": "Apartment",
+  "bhk": 2,
+  "locality": "Vaishali Nagar",
+  "city": "Jaipur",
+  "price_inr": 4500000,
+  "price_text": "₹45 lakh",
+  "is_demo": true
+}
+```
+
 Example response: `200 { "success": true, "data": [{ "_id": "...", "referenceCode": "JA-100", "price": 3900000, "availability": "Available" }], "meta": { "pagination": { "page": 1, "limit": 20, "total": 1, "pages": 1 } } }`.
 
 ## Site visits
