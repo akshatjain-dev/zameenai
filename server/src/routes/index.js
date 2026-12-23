@@ -11,6 +11,7 @@ const dashboardController = require('../controllers/dashboard.controller')
 const leadsController = require('../controllers/leads.controller')
 const propertiesController = require('../controllers/properties.controller')
 const kippsPropertySearchController = require('../controllers/kipps-property-search.controller')
+const siteVisitsController = require('../controllers/site-visits.controller')
 const aiRoutes = require('./ai.routes')
 const aiRateLimit = require('../middleware/ai-rate-limit')
 
@@ -26,6 +27,7 @@ router.get(
   kippsPropertySearchController.search,
 )
 router.post('/integrations/kipps/leads', requireLeadIntegrationKey, leadsController.createKippsIntegration)
+router.post('/integrations/kipps/site-visits', requireLeadIntegrationKey, siteVisitsController.createKippsRequest)
 router.post('/integrations/website/leads', requireLeadIntegrationKey, leadsController.createWebsiteIntegration)
 router.use('/ai', aiRateLimit, aiRoutes)
 router.use('/leads', developmentOnly, leadsRoutes)

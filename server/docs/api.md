@@ -112,6 +112,31 @@ Example response: `200 { "success": true, "data": [{ "_id": "...", "referenceCod
 
 ## Site visits
 
+Kipps can submit a visit request using `POST /api/integrations/kipps/site-visits`. This route is protected by the same server-side integration credential as Kipps lead writes; send `Authorization: Bearer <LEAD_INTEGRATION_API_KEY>`. It remains available in production while the general site-visit management routes below remain development-only.
+
+The JSON body requires existing `lead` and `property` MongoDB ObjectId strings, `visitDate` (`YYYY-MM-DD`), and `visitTime` (`HH:mm`, 24-hour). `timeZone` is optional and defaults to `Asia/Kolkata`; `notes` is optional. Unknown fields are rejected. The endpoint always records a new booking as `Requested`; it cannot confirm a visit. Past dates/times and duplicate active lead/property/time bookings are rejected.
+
+Example request:
+
+```http
+POST /api/integrations/kipps/site-visits
+Authorization: Bearer <LEAD_INTEGRATION_API_KEY>
+Content-Type: application/json
+```
+
+```json
+{
+  "lead": "507f1f77bcf86cd799439011",
+  "property": "507f1f77bcf86cd799439012",
+  "visitDate": "2030-06-10",
+  "visitTime": "14:30",
+  "timeZone": "Asia/Kolkata",
+  "notes": "Customer requested a property walkthrough"
+}
+```
+
+Success response: `201 { "success": true, "data": { "_id": "...", "lead": "...", "property": "...", "visitDate": "2030-06-10T00:00:00.000Z", "visitTime": "14:30", "timeZone": "Asia/Kolkata", "bookingStatus": "Requested" } }`. Authentication failures return `401`, invalid input returns `400`, missing linked records return `404`, and duplicate active bookings return `409`.
+
 | Method | Path | Description |
 | --- | --- | --- |
 | POST | `/api/site-visits` | Book a future visit for an existing Lead and Property. |

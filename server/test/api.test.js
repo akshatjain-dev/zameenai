@@ -559,6 +559,30 @@ test('SiteVisit APIs reject past/duplicate bookings, filter, update, and delete 
   assert.equal((await api(`/api/site-visits/${rebooked.payload.data._id}`)).status, 404)
 })
 
+test('Kipps site visit integration authenticates, validates and saves only Requested bookings', async () => {
+  const lead = await createLead()
+  const property = await createProperty()
+  const path = '/api/integrations/kipps/site-visits'
+  const body = { lead: lead._id, property: property._id, visitDate: dateAfter(3), visitTime: '14:30', timeZone: 'Asia/Kolkata', notes: 'Walkthrough requested' }
+  assert.equal((await api(path, { method: 'POST', body })).status, 401)
+  assert.equal((await api(path, { method: 'POST', headers: { Authorization: 'Bearer invalid' }, body })).status, 401)
+  const headers = { Authorization: `Bearer ${process.env.LEAD_INTEGRATION_API_KEY}` }
+  assert.equal((await api(path, { method: 'POST', headers, body: { ...body, extra: true } })).status, 400)
+  assert.equal((await api(path, { method: 'POST', headers, body: { ...body, visitTime: undefined } })).status, 400)
+  assert.equal((await api(path, { method: 'POST', headers, body: { ...body, lead: new mongoose.Types.ObjectId().toString() } })).status, 404)
+  assert.equal((await api(path, { method: 'POST', headers, body: { ...body, property: new mongoose.Types.ObjectId().toString() } })).status, 404)
+  assert.equal((await api(path, { method: 'POST', headers, body: { ...body, visitDate: '2000-01-01' } })).status, 400)
+  assert.equal((await api(path, { method: 'POST', headers, body: { ...body, bookingStatus: 'Confirmed' } })).status, 400)
+
+  const created = await api(path, { method: 'POST', headers, body })
+  assert.equal(created.status, 201)
+  assert.equal(created.payload.data.bookingStatus, 'Requested')
+  assert.equal(await SiteVisit.countDocuments({ lead: lead._id, property: property._id }), 1)
+  const duplicate = await api(path, { method: 'POST', headers, body })
+  assert.equal(duplicate.status, 409)
+  assert.equal(duplicate.payload.error.code, 'DUPLICATE_SITE_VISIT')
+})
+
 test('Conversation APIs retain message history and reject duplicate external message IDs', async () => {
   const lead = await createLead()
   const property = await createProperty()

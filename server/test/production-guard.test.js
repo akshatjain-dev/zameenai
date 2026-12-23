@@ -33,6 +33,18 @@ test.after(async () => {
 })
 
 test('Production blocks direct lead writes and management APIs while keeping integration writes authenticated', async () => {
+  const disabledVisits = await fetch(`${baseUrl}/api/site-visits`, { method: 'POST' })
+  assert.equal(disabledVisits.status, 503)
+  assert.equal((await disabledVisits.json()).error.code, 'API_DISABLED')
+
+  const unauthenticatedKippsVisit = await fetch(`${baseUrl}/api/integrations/kipps/site-visits`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  assert.equal(unauthenticatedKippsVisit.status, 503)
+  assert.equal((await unauthenticatedKippsVisit.json()).error.code, 'INTEGRATION_DISABLED')
+
   const leads = await fetch(`${baseUrl}/api/leads`)
   const payload = await leads.json()
   assert.equal(leads.status, 503)
